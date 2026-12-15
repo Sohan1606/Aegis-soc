@@ -8,7 +8,8 @@
 - Log ingestion stores a fingerprint and commits the inserted log/alert/correlation updates in one transaction; errors roll back. Repeated alert escalation returns the existing incident when already linked.
 - An in-memory per-client request limit bounds the local demo. Response headers include MIME-sniffing and referrer controls.
 - UI output escapes alert/event text. API keys are entered into a password input and kept in JavaScript memory only; no browser storage is used.
-- Automated response endpoints produce proposals and explicitly return `executed: false`, even if an `approved` field is supplied. There is no command, shell, firewall, IAM, or EDR executor.
+- Automated response endpoints validate action targets, persist approval-required proposals, and explicitly return `executed: false`, even if an `approved` field is supplied. Stable request fingerprints deduplicate retries. There is no command, shell, firewall, IAM, or EDR executor.
+- State-changing routes and response proposal requests create database-backed audit events with timestamp, client address, action, entity, and bounded details. These are append-only through the app API, not cryptographically tamper-proof.
 - Threat intel data and seed events are synthetic. Provider adapters do not send network requests and return unknown/unconfigured status.
 
 ## Known gaps — do not infer production security

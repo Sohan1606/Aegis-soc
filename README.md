@@ -57,7 +57,8 @@ The API is same-origin. WebSockets reconnect with bounded exponential backoff. I
 - `GET /api/alerts` and `GET /api/alerts/{id}`
 - `POST /api/alerts/{id}/acknowledge`, `/escalate`, `/close`
 - `GET /api/incidents`, `GET /api/incidents/{id}`, `PATCH /api/incidents/{id}`
-- `POST /api/incidents/{id}/respond` — records an approval-required proposal only
+- `POST /api/incidents/{id}/respond` — validates targets, stores an idempotent approval-required proposal only
+- `GET /api/response-proposals`, `GET /api/audit` — persisted proposal ledger and app-level action audit
 - `GET /api/dashboard/stats`, `/api/dashboard/charts`
 - `GET /api/logs?q=...`
 - `GET /api/threat-intel/lookup/{ioc}`, `/api/threat-intel/feed`

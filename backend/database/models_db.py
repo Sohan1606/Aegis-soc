@@ -34,4 +34,15 @@ class Playbook(Base):
 class IOC(Base):
     __tablename__ = 'iocs'
     id = Column(Integer, primary_key=True); value = Column(String(255), unique=True, index=True); kind = Column(String(24)); score = Column(Float, default=0); details = Column(Text, default='{}'); first_seen = Column(DateTime(timezone=True), default=utcnow)
+class AuditEvent(Base):
+    """Append-only through application routes; a database administrator can still alter local SQLite data."""
+    __tablename__ = 'audit_events'
+    id = Column(Integer, primary_key=True); created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    actor = Column(String(100), default='unknown'); action = Column(String(80), index=True)
+    entity_type = Column(String(40)); entity_id = Column(String(80), default=''); details = Column(Text, default='{}')
+class ResponseProposal(Base):
+    __tablename__ = 'response_proposals'
+    id = Column(Integer, primary_key=True); incident_id = Column(Integer, index=True); action = Column(String(40))
+    target = Column(String(255)); status = Column(String(32), default='pending_approval', index=True)
+    idempotency_key = Column(String(64), unique=True, index=True); created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
 Index('ix_alert_timestamp_status', Alert.timestamp, Alert.status)

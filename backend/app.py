@@ -1,5 +1,5 @@
 """Aegis SOC demo API. Containment endpoints only record proposed actions; they never execute them."""
-import csv, json, logging, os, time
+import csv, hashlib, ipaddress, json, logging, os, re, time
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -11,9 +11,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
+from sqlalchemy.exc import IntegrityError
 from backend.config import API_KEY, CORS_ORIGINS, MAX_INGEST_BATCH, SEED_ON_START
 from backend.database.db import Base, engine, get_db
-from backend.database.models_db import Alert, Incident, SecurityLog, Case, Playbook
+from backend.database.models_db import Alert, Incident, SecurityLog, Case, Playbook, AuditEvent, ResponseProposal
 from backend.database.seed_data import seed
 from backend.core.log_parser import normalize_log
 from backend.core.ioc_extractor import extract_iocs
@@ -66,6 +67,10 @@ async def broadcast(event, data):
 def alert_json(a):
  return {'id':a.id,'timestamp':a.timestamp.isoformat() if a.timestamp else None,'source_ip':a.source_ip,'dest_ip':a.dest_ip,'event_type':a.event_type,'severity':a.severity,'status':a.status,'risk_score':a.risk_score,'mitre':a.mitre,'raw_message':a.raw_message,'metadata':json.loads(a.metadata_json or '{}'),'classification':a.classification,'incident_id':a.incident_id,'is_true_positive':a.is_true_positive}
 def incident_json(i): return {'id':i.id,'title':i.title,'severity':i.severity,'status':i.status,'description':i.description,'created_at':i.created_at.isoformat(),'updated_at':i.updated_at.isoformat(),'alert_ids':json.loads(i.alert_ids or '[]'),'timeline':json.loads(i.timeline or '[]'),'mitre':json.loads(i.mitre or '[]')}
+def audit_write(db,request,action,entity_type,entity_id,details=None):
+ actor=request.client.host if request.client else 'unknown'
+ db.add(AuditEvent(actor=actor[:100],action=action[:80],entity_type=entity_type[:40],entity_id=str(entity_id)[:80],details=json.dumps(details or {},ensure_ascii=False)))
+def proposal_json(p): return {'id':p.id,'incident_id':p.incident_id,'action':p.action,'target':p.target,'status':p.status,'created_at':p.created_at.isoformat() if p.created_at else None,'executed':False}
 
 class IngestRequest(BaseModel):
  logs: list[Any] = Field(min_length=1, max_length=500)
@@ -81,7 +86,7 @@ def health(db:Session=Depends(get_db)):
  except Exception as e: log.exception('database health check failed'); raise HTTPException(503,'Database unavailable')
 
 @app.post('/api/logs/ingest')
-async def ingest(payload:IngestRequest, db:Session=Depends(get_db)):
+async def ingest(payload:IngestRequest,request:Request,db:Session=Depends(get_db)):
  if len(payload.logs)>MAX_INGEST_BATCH: raise HTTPException(413,'Batch exceeds configured maximum')
  created=[]
  for raw in payload.logs:
@@ -113,6 +118,7 @@ async def ingest(payload:IngestRequest, db:Session=Depends(get_db)):
     if not any(entry.get('id')==item.id for entry in timeline): timeline.append({'id':item.id,'at':item.timestamp.isoformat(),'event':item.event_type})
     item.incident_id=incident.id
    incident.alert_ids=json.dumps(sorted(ids)); incident.timeline=json.dumps(sorted(timeline,key=lambda x:x['at'])); incident.mitre=json.dumps(sorted(techniques)); incident.updated_at=datetime.now(timezone.utc)
+  audit_write(db,request,'logs_ingested','batch','ingest',{'accepted':len(created),'duplicates':len(payload.logs)-len(created),'source':payload.source})
   db.commit()
  except Exception: db.rollback(); log.exception('ingest transaction rolled back'); raise HTTPException(503,'Ingestion failed; transaction rolled back')
  for a in created: await broadcast('new_alert',alert_json(a))
@@ -133,22 +139,22 @@ def get_alert(alert_id:int,db:Session=Depends(get_db)):
  if not a: raise HTTPException(404,'Alert not found')
  out=alert_json(a); out['iocs']=extract_iocs(a.raw_message); out['enrichment']={'provider':'local demo','note':'No external intelligence APIs are configured; values are not verified.'}; return out
 @app.post('/api/alerts/{alert_id}/acknowledge')
-async def acknowledge(alert_id:int,db:Session=Depends(get_db)):
+async def acknowledge(alert_id:int,request:Request,db:Session=Depends(get_db)):
  a=db.get(Alert,alert_id)
  if not a: raise HTTPException(404,'Alert not found')
- a.status='Acknowledged'; db.commit(); await broadcast('alert_update',alert_json(a)); return alert_json(a)
+ a.status='Acknowledged'; audit_write(db,request,'alert_acknowledged','alert',a.id,{'status':a.status}); db.commit(); await broadcast('alert_update',alert_json(a)); return alert_json(a)
 @app.post('/api/alerts/{alert_id}/escalate')
-async def escalate(alert_id:int,db:Session=Depends(get_db)):
+async def escalate(alert_id:int,request:Request,db:Session=Depends(get_db)):
  a=db.get(Alert,alert_id)
  if not a: raise HTTPException(404,'Alert not found')
  if a.incident_id: return {'incident_id':a.incident_id,'deduplicated':True}
- i=Incident(title=f"{a.event_type} from {a.source_ip}",severity=a.severity,status='Open',description='Escalated from alert; analyst validation required.',alert_ids=json.dumps([a.id]),timeline=json.dumps([{'at':a.timestamp.isoformat(),'event':a.event_type}]),mitre=json.dumps([a.mitre] if a.mitre else [])); db.add(i); db.flush(); a.incident_id=i.id; a.status='Escalated'; db.commit()
+ i=Incident(title=f"{a.event_type} from {a.source_ip}",severity=a.severity,status='Open',description='Escalated from alert; analyst validation required.',alert_ids=json.dumps([a.id]),timeline=json.dumps([{'at':a.timestamp.isoformat(),'event':a.event_type}]),mitre=json.dumps([a.mitre] if a.mitre else [])); db.add(i); db.flush(); a.incident_id=i.id; a.status='Escalated'; audit_write(db,request,'alert_escalated','alert',a.id,{'incident_id':i.id}); db.commit()
  await broadcast('new_incident',incident_json(i)); return incident_json(i)
 @app.post('/api/alerts/{alert_id}/close')
-async def close_alert(alert_id:int,db:Session=Depends(get_db)):
+async def close_alert(alert_id:int,request:Request,db:Session=Depends(get_db)):
  a=db.get(Alert,alert_id)
  if not a: raise HTTPException(404,'Alert not found')
- a.status='Closed'; db.commit(); await broadcast('alert_update',alert_json(a)); return alert_json(a)
+ a.status='Closed'; audit_write(db,request,'alert_closed','alert',a.id,{'status':a.status}); db.commit(); await broadcast('alert_update',alert_json(a)); return alert_json(a)
 
 @app.get('/api/incidents')
 def list_incidents(db:Session=Depends(get_db)): return {'items':[incident_json(i) for i in db.query(Incident).order_by(desc(Incident.created_at)).limit(100).all()]}
@@ -158,19 +164,64 @@ def get_incident(incident_id:int,db:Session=Depends(get_db)):
  if not i: raise HTTPException(404,'Incident not found')
  out=incident_json(i); out['alerts']=[alert_json(a) for a in db.query(Alert).filter(Alert.id.in_(out['alert_ids'])).all()] if out['alert_ids'] else []; return out
 @app.patch('/api/incidents/{incident_id}')
-async def update_incident(incident_id:int,payload:StatusRequest,db:Session=Depends(get_db)):
+async def update_incident(incident_id:int,payload:StatusRequest,request:Request,db:Session=Depends(get_db)):
  allowed={'Open','Investigating','Containment','Eradication','Recovery','Closed'}
  if payload.status not in allowed: raise HTTPException(422,'Unsupported incident status')
  i=db.get(Incident,incident_id)
  if not i: raise HTTPException(404,'Incident not found')
- i.status=payload.status; i.updated_at=datetime.now(timezone.utc); db.commit(); await broadcast('incident_update',incident_json(i)); return incident_json(i)
+ old_status=i.status; i.status=payload.status; i.updated_at=datetime.now(timezone.utc); audit_write(db,request,'incident_status_changed','incident',i.id,{'from':old_status,'to':i.status}); db.commit(); await broadcast('incident_update',incident_json(i)); return incident_json(i)
 @app.post('/api/incidents/{incident_id}/respond')
-async def respond(incident_id:int,payload:RespondRequest,db:Session=Depends(get_db)):
- if not db.get(Incident,incident_id): raise HTTPException(404,'Incident not found')
+async def respond(incident_id:int,payload:RespondRequest,request:Request,db:Session=Depends(get_db)):
+ incident=db.get(Incident,incident_id)
+ if not incident: raise HTTPException(404,'Incident not found')
  allowed={'block_ip','isolate_host','disable_account','quarantine_hash','block_url'}
  if payload.action not in allowed: raise HTTPException(422,'Unsupported action')
- # Deliberate safety fence: this build records a proposal only. No privileged command executor exists.
- return {'incident_id':incident_id,'action':payload.action,'target':payload.target,'status':'approval_required','executed':False,'message':'Proposal recorded for analyst approval. No external system was changed.'}
+ target=payload.target.strip()[:255]
+ related=db.query(Alert).filter(Alert.id.in_(json.loads(incident.alert_ids or '[]'))).all() if incident.alert_ids else []
+ if target.lower()=='analyst-specified': target=''
+ if not target and payload.action=='block_ip': target=next((a.source_ip for a in related if a.source_ip), '')
+ if not target and payload.action=='isolate_host': target=next((a.dest_ip for a in related if a.dest_ip), '')
+ if not target and payload.action in {'block_url','quarantine_hash'}:
+  iocs={}
+  for item in related:
+   for kind,values in extract_iocs(item.raw_message).items(): iocs.setdefault(kind,[]).extend(values)
+  key='url' if payload.action=='block_url' else 'hash'; target=next(iter(iocs.get(key,[])), '')
+ if not target: raise HTTPException(422,'A concrete target is required; no matching incident evidence was found')
+ if payload.action=='block_ip':
+  try: target=str(ipaddress.ip_address(target))
+  except ValueError: raise HTTPException(422,'block_ip target must be a valid IPv4 or IPv6 address')
+ elif payload.action=='quarantine_hash' and not re.fullmatch(r'(?i)(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})',target):
+  raise HTTPException(422,'quarantine_hash target must be an MD5, SHA-1 or SHA-256 hash')
+ elif payload.action=='block_url' and not re.fullmatch(r'https?://[^\s<>]{1,240}',target,re.I):
+  raise HTTPException(422,'block_url target must be a valid HTTP or HTTPS URL')
+ elif payload.action=='isolate_host' and not re.fullmatch(r'(?i)[a-z0-9][a-z0-9._-]{0,252}',target):
+  raise HTTPException(422,'isolate_host target must be a valid host name or address')
+ elif payload.action=='disable_account' and not re.fullmatch(r'[A-Za-z0-9._@\\-]{1,120}',target):
+  raise HTTPException(422,'disable_account target contains unsupported characters')
+ # Stable key makes client retries/double-clicks return the same proposal instead of duplicating it.
+ idem=hashlib.sha256(f'{incident_id}|{payload.action}|{target.casefold()}'.encode()).hexdigest()
+ existing=db.query(ResponseProposal).filter(ResponseProposal.idempotency_key==idem).first()
+ if existing: return {**proposal_json(existing),'deduplicated':True,'message':'Existing pending proposal returned; no external system was changed.'}
+ proposal=ResponseProposal(incident_id=incident_id,action=payload.action,target=target,status='pending_approval',idempotency_key=idem)
+ try:
+  db.add(proposal); db.flush(); audit_write(db,request,'response_proposed','incident',incident_id,{'proposal_id':proposal.id,'action':payload.action,'target':target,'client_approval_flag_ignored':payload.approved}); db.commit()
+ except IntegrityError:
+  db.rollback(); existing=db.query(ResponseProposal).filter(ResponseProposal.idempotency_key==idem).first()
+  if existing: return {**proposal_json(existing),'deduplicated':True,'message':'Existing pending proposal returned; no external system was changed.'}
+  raise HTTPException(503,'Proposal could not be saved; retry safely')
+ await broadcast('agent_activity',{'event':'response_proposed','incident_id':incident_id,'proposal_id':proposal.id,'action':proposal.action,'status':proposal.status})
+ return {**proposal_json(proposal),'deduplicated':False,'message':'Saved for analyst approval. No external system was changed.'}
+
+@app.get('/api/response-proposals')
+def list_response_proposals(limit:int=50,status:str|None=None,db:Session=Depends(get_db)):
+ limit=max(1,min(limit,200)); query=db.query(ResponseProposal)
+ if status: query=query.filter(ResponseProposal.status==status[:32])
+ rows=query.order_by(desc(ResponseProposal.created_at)).limit(limit).all()
+ return {'items':[proposal_json(p) for p in rows]}
+@app.get('/api/audit')
+def list_audit(limit:int=100,db:Session=Depends(get_db)):
+ limit=max(1,min(limit,500)); rows=db.query(AuditEvent).order_by(desc(AuditEvent.created_at)).limit(limit).all()
+ return {'items':[{'id':x.id,'timestamp':x.created_at.isoformat(),'actor':x.actor,'action':x.action,'entity_type':x.entity_type,'entity_id':x.entity_id,'details':json.loads(x.details or '{}')} for x in rows]}
 
 @app.get('/api/dashboard/stats')
 def stats(db:Session=Depends(get_db)):
@@ -214,15 +265,16 @@ def technique(technique_id:str,db:Session=Depends(get_db)):
 @app.get('/api/cases')
 def cases(db:Session=Depends(get_db)): return {'items':[{'id':c.id,'title':c.title,'severity':c.severity,'status':c.status,'assignee':c.assignee,'notes':c.notes} for c in db.query(Case).order_by(desc(Case.created_at)).limit(100).all()]}
 @app.post('/api/cases')
-def create_case(payload:CaseRequest,db:Session=Depends(get_db)):
+def create_case(payload:CaseRequest,request:Request,db:Session=Depends(get_db)):
  if payload.severity not in {'CRITICAL','HIGH','MEDIUM','LOW','INFO'}: raise HTTPException(422,'Invalid severity')
- c=Case(title=payload.title,severity=payload.severity,assignee=payload.assignee); db.add(c); db.commit(); return {'id':c.id,'title':c.title,'status':c.status}
+ c=Case(title=payload.title,severity=payload.severity,assignee=payload.assignee); db.add(c); db.flush(); audit_write(db,request,'case_created','case',c.id,{'severity':c.severity}); db.commit(); return {'id':c.id,'title':c.title,'status':c.status}
 @app.get('/api/playbooks')
 def playbooks(db:Session=Depends(get_db)): return {'items':[{'id':p.id,'name':p.name,'trigger':p.trigger,'steps':json.loads(p.steps),'enabled':p.enabled} for p in db.query(Playbook).all()]}
 @app.post('/api/playbooks/{playbook_id}/execute')
-def execute_playbook(playbook_id:int,db:Session=Depends(get_db)):
+def execute_playbook(playbook_id:int,request:Request,db:Session=Depends(get_db)):
  p=db.get(Playbook,playbook_id)
  if not p: raise HTTPException(404,'Playbook not found')
+ audit_write(db,request,'playbook_execution_requested','playbook',p.id,{'name':p.name,'step_count':len(json.loads(p.steps))}); db.commit()
  return {'playbook':p.name,'status':'approval_required','steps':[{'step':s,'status':'pending analyst approval'} for s in json.loads(p.steps)],'executed':False}
 @app.get('/api/reports')
 def reports(db:Session=Depends(get_db)):

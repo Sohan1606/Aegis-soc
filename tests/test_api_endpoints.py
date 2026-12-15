@@ -20,3 +20,12 @@ def test_ingest_and_approval_gate():
   incident_id=incident.json().get('id',incident.json().get('incident_id'))
   proposal=client.post(f'/api/incidents/{incident_id}/respond',json={'action':'block_ip','target':'192.0.2.99','approved':True})
   assert proposal.status_code==200 and proposal.json()['executed'] is False
+  assert proposal.json()['status']=='pending_approval'
+  retry=client.post(f'/api/incidents/{incident_id}/respond',json={'action':'block_ip','target':'192.0.2.99','approved':False})
+  assert retry.status_code==200 and retry.json()['deduplicated'] is True
+  assert retry.json()['id']==proposal.json()['id']
+  audit=client.get('/api/audit?limit=20').json()['items']
+  assert any(entry['action']=='response_proposed' for entry in audit)
+  assert client.get('/api/response-proposals').json()['items']
+  bad=client.post(f'/api/incidents/{incident_id}/respond',json={'action':'block_ip','target':'not-an-ip'})
+  assert bad.status_code==422
