@@ -1,0 +1,25 @@
+services:
+  aegis:
+    build: .
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      AEGIS_API_KEY: ${AEGIS_API_KEY:?Set AEGIS_API_KEY in .env before starting Docker}
+      DATABASE_URL: sqlite:////app/data/aegis.db
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      SEED_ON_START: ${SEED_ON_START:-true}
+    volumes:
+      - aegis-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+volumes:
+  aegis-data:

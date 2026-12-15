@@ -1,0 +1,9 @@
+[
+  {
+    "timestamp": "2026-12-13T22:31:00Z",
+    "source_ip": "198.51.100.77",
+    "event_type": "web access",
+    "severity": "INFO",
+    "message": "GET /health 200"
+  }
+]

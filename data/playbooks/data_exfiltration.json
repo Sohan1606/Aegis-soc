@@ -1,0 +1,13 @@
+{
+  "name": "Data exfiltration response",
+  "trigger": "Data Exfiltration",
+  "steps": [
+    "Validate transfer destination and business context",
+    "Review DLP and proxy evidence",
+    "Identify affected data owner",
+    "Escalate to privacy and incident leadership",
+    "Request containment approval"
+  ],
+  "execution_mode": "proposal_only",
+  "approval_required": true
+}

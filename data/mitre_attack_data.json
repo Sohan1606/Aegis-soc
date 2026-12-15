@@ -1,0 +1,117 @@
+{
+  "framework": "MITRE ATT&CK Enterprise",
+  "tactics": [
+    "Reconnaissance",
+    "Resource Development",
+    "Initial Access",
+    "Execution",
+    "Persistence",
+    "Privilege Escalation",
+    "Defense Evasion",
+    "Credential Access",
+    "Discovery",
+    "Lateral Movement",
+    "Collection",
+    "Command and Control",
+    "Exfiltration",
+    "Impact"
+  ],
+  "techniques": {
+    "T1110": {
+      "name": "Brute Force",
+      "tactic": "Credential Access"
+    },
+    "T1566": {
+      "name": "Phishing",
+      "tactic": "Initial Access"
+    },
+    "T1059": {
+      "name": "Command and Scripting Interpreter",
+      "tactic": "Execution"
+    },
+    "T1041": {
+      "name": "Exfiltration Over C2 Channel",
+      "tactic": "Exfiltration"
+    },
+    "T1046": {
+      "name": "Network Service Discovery",
+      "tactic": "Discovery"
+    },
+    "T1021": {
+      "name": "Remote Services",
+      "tactic": "Lateral Movement"
+    },
+    "T1486": {
+      "name": "Data Encrypted for Impact",
+      "tactic": "Impact"
+    },
+    "T1053": {
+      "name": "Scheduled Task/Job",
+      "tactic": "Execution"
+    },
+    "T1071": {
+      "name": "Application Layer Protocol",
+      "tactic": "Command and Control"
+    },
+    "T1190": {
+      "name": "Exploit Public-Facing Application",
+      "tactic": "Initial Access"
+    },
+    "T1078": {
+      "name": "Valid Accounts",
+      "tactic": "Persistence"
+    },
+    "T1003": {
+      "name": "OS Credential Dumping",
+      "tactic": "Credential Access"
+    },
+    "T1562": {
+      "name": "Impair Defenses",
+      "tactic": "Defense Evasion"
+    },
+    "T1105": {
+      "name": "Ingress Tool Transfer",
+      "tactic": "Command and Control"
+    },
+    "T1087": {
+      "name": "Account Discovery",
+      "tactic": "Discovery"
+    },
+    "T1560": {
+      "name": "Archive Collected Data",
+      "tactic": "Collection"
+    },
+    "T1210": {
+      "name": "Exploitation of Remote Services",
+      "tactic": "Lateral Movement"
+    },
+    "T1498": {
+      "name": "Network Denial of Service",
+      "tactic": "Impact"
+    },
+    "T1055": {
+      "name": "Process Injection",
+      "tactic": "Defense Evasion"
+    },
+    "T1114": {
+      "name": "Email Collection",
+      "tactic": "Collection"
+    },
+    "T1098": {
+      "name": "Account Manipulation",
+      "tactic": "Persistence"
+    },
+    "T1204": {
+      "name": "User Execution",
+      "tactic": "Execution"
+    },
+    "T1005": {
+      "name": "Data from Local System",
+      "tactic": "Collection"
+    },
+    "T1567": {
+      "name": "Exfiltration Over Web Service",
+      "tactic": "Exfiltration"
+    }
+  }
+}

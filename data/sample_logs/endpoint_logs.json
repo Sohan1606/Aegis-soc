@@ -1,0 +1,9 @@
+[
+  {
+    "timestamp": "2026-12-13T22:25:00Z",
+    "event_type": "malware detection",
+    "source_ip": "10.0.1.22",
+    "severity": "CRITICAL",
+    "message": "suspicious hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 quarantined"
+  }
+]

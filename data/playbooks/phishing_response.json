@@ -1,0 +1,13 @@
+{
+  "name": "Phishing response",
+  "trigger": "Phishing",
+  "steps": [
+    "Preserve original email and headers",
+    "Extract URL and attachment hashes",
+    "Check recipients and mail gateway verdict",
+    "Request URL/domain block approval",
+    "Notify impacted users after validation"
+  ],
+  "execution_mode": "proposal_only",
+  "approval_required": true
+}

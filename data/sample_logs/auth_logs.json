@@ -1,0 +1,10 @@
+[
+  {
+    "timestamp": "2026-12-13T22:14:01Z",
+    "source_ip": "198.51.100.23",
+    "dest_ip": "10.0.2.15",
+    "event_type": "failed SSH login",
+    "severity": "HIGH",
+    "message": "authentication failure for admin from 198.51.100.23"
+  }
+]

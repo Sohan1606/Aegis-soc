@@ -1,0 +1,13 @@
+{
+  "name": "Ransomware response",
+  "trigger": "Ransomware",
+  "steps": [
+    "Declare incident and preserve evidence",
+    "Confirm backup integrity offline",
+    "Request isolation approval for impacted hosts",
+    "Coordinate recovery with incident commander",
+    "Track notification and restoration milestones"
+  ],
+  "execution_mode": "proposal_only",
+  "approval_required": true
+}

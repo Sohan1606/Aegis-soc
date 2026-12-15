@@ -1,0 +1,10 @@
+[
+  {
+    "timestamp": "2026-12-13T22:20:10Z",
+    "signature": "Possible SQL injection",
+    "src_ip": "198.51.100.88",
+    "dst_ip": "10.0.1.9",
+    "severity": "HIGH",
+    "message": "GET /search?q=1 OR 1=1"
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "name": "Brute force response",
+  "trigger": "Brute Force",
+  "steps": [
+    "Group attempts by source and account",
+    "Check MFA and successful logins",
+    "Review lockout policy and authentication logs",
+    "Request source block approval",
+    "Document account owner notification"
+  ],
+  "execution_mode": "proposal_only",
+  "approval_required": true
+}

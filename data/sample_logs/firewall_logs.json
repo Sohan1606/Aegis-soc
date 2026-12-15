@@ -1,0 +1,11 @@
+[
+  {
+    "timestamp": "2026-12-13T22:18:10Z",
+    "src": "203.0.113.45",
+    "dst": "10.0.8.4",
+    "action": "deny",
+    "protocol": "TCP",
+    "severity": "MEDIUM",
+    "message": "blocked inbound connection"
+  }
+]
