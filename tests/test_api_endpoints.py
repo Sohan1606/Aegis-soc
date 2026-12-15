@@ -7,6 +7,17 @@ def test_health_and_dashboard():
   assert client.get('/api/health').status_code==200
   assert 'total_alerts_24h' in client.get('/api/dashboard/stats').json()
   assert client.get('/api/alerts?limit=5').status_code==200
+  assert client.get('/api/auth/status').json()['mode'] in {'development-loopback','shared-api-key'}
+  with client.websocket_connect('/ws') as ws:
+   assert ws.receive_json()['event']=='connected'
+
+def test_raw_cef_ingestion():
+ with TestClient(app) as client:
+  marker=uuid.uuid4().hex
+  cef=f'CEF:0|Vendor|Product|1|Brute Force|SSH failed login|8|src=198.51.100.44 dst=10.0.0.4 msg=marker-{marker}'
+  response=client.post('/api/logs/ingest/raw?source=cef',content=cef,headers={'Content-Type':'text/plain'})
+  assert response.status_code==200 and response.json()['accepted']==1
+  assert response.json()['alerts'][0]['source_ip']=='198.51.100.44'
 
 def test_ingest_and_approval_gate():
  with TestClient(app) as client:

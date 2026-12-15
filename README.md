@@ -48,12 +48,13 @@ For production, set `ENVIRONMENT=production`, use a unique 32+ character secret,
 
 The full-viewport living-room scene and fixed canvas adapt the supplied record-wall interaction to security operations: illustrated signal sleeves act as incident cards; the pull-out shelf is a 44-spine signal archive; the player is a generated, browser-only sound motif. Browse with click, drag, wheel, arrow keys, or focus a shelf spine. Pulling a signal opens its details; Escape, clicking its sleeve, or the Wall control puts it back. Space / the disc / player toggles generated audio. The nav provides Alerts, Incidents, Logs, ATT&CK coverage, and Ops. The interface is plain HTML/CSS/vanilla JavaScript; the charts and room are drawn without external JS libraries. Google Fonts are optional; system fallbacks are included.
 
-The API is same-origin. WebSockets reconnect with bounded exponential backoff. In production the API key is entered in memory from the Ops view and added as `X-API-Key`; it is not persisted in browser storage. Local development mutations are accepted only from loopback when no API key is configured. Production startup fails closed without a sufficiently long API key.
+The API is same-origin. When `AEGIS_API_KEY` is configured, all `/api` routes except health and auth-status require `X-API-Key`; the browser displays an unlock gate and keeps the key in memory only. WebSocket clients authenticate with the key as their first message (never in the URL). Without a key, API and WebSocket access is limited to loopback for development. WebSockets reconnect with bounded exponential backoff. Production startup fails closed without a sufficiently long API key. This is a shared access key, not user identity, MFA, or RBAC.
 
 ## API highlights
 
-- `GET /api/health`
+- `GET /api/health`, `GET /api/auth/status`
 - `POST /api/logs/ingest` — JSON batch, bounded to 500 entries; normalized and deduplicated
+- `POST /api/logs/ingest/raw?source=syslog|cef|csv` — bounded plain-text/CSV ingestion (1 MB and batch limits)
 - `GET /api/alerts` and `GET /api/alerts/{id}`
 - `POST /api/alerts/{id}/acknowledge`, `/escalate`, `/close`
 - `GET /api/incidents`, `GET /api/incidents/{id}`, `PATCH /api/incidents/{id}`

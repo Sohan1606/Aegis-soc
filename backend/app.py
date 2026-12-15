@@ -1,5 +1,5 @@
 """Aegis SOC demo API. Containment endpoints only record proposed actions; they never execute them."""
-import csv, hashlib, ipaddress, json, logging, os, re, time
+import asyncio, csv, hashlib, hmac, ipaddress, json, logging, os, re, time
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -16,7 +16,7 @@ from backend.config import API_KEY, CORS_ORIGINS, MAX_INGEST_BATCH, SEED_ON_STAR
 from backend.database.db import Base, engine, get_db
 from backend.database.models_db import Alert, Incident, SecurityLog, Case, Playbook, AuditEvent, ResponseProposal
 from backend.database.seed_data import seed
-from backend.core.log_parser import normalize_log
+from backend.core.log_parser import normalize_log, parse_csv
 from backend.core.ioc_extractor import extract_iocs
 from backend.core.mitre_mapper import TECHNIQUES, map_threat
 from backend.agents.orchestrator import Orchestrator
@@ -35,11 +35,12 @@ async def boundary_controls(request: Request, call_next):
  q.append(now)
  if len(history)>4096:
   for old_ip in list(history)[:512]: history.pop(old_ip,None)
- if request.method in {'POST','PATCH','DELETE'}:
-  if API_KEY:
-   if request.headers.get('x-api-key','') != API_KEY: return __import__('fastapi').responses.JSONResponse({'detail':'Valid X-API-Key required'},status_code=401)
-  elif ip not in {'127.0.0.1','::1','localhost','testclient'}:
-   return __import__('fastapi').responses.JSONResponse({'detail':'Mutation endpoints are local-only until AEGIS_API_KEY is configured'},status_code=403)
+ protected_api=request.url.path.startswith('/api/') and request.url.path not in {'/api/health','/api/auth/status'} and request.method!='OPTIONS'
+ if protected_api:
+  if API_KEY and not hmac.compare_digest(request.headers.get('x-api-key',''),API_KEY):
+   return __import__('fastapi').responses.JSONResponse({'detail':'Valid X-API-Key required'},status_code=401)
+  if not API_KEY and ip not in {'127.0.0.1','::1','localhost','testclient'}:
+   return __import__('fastapi').responses.JSONResponse({'detail':'API access is loopback-only until AEGIS_API_KEY is configured'},status_code=403)
  response=await call_next(request)
  response.headers['X-Content-Type-Options']='nosniff'
  response.headers['Referrer-Policy']='no-referrer'
@@ -84,6 +85,9 @@ class AnalyzeRequest(BaseModel): alert_id:int=Field(gt=0)
 def health(db:Session=Depends(get_db)):
  try: db.execute(__import__('sqlalchemy').text('SELECT 1')); return {'status':'ok','database':'connected','time':datetime.now(timezone.utc).isoformat(),'response_mode':'proposal-only'}
  except Exception as e: log.exception('database health check failed'); raise HTTPException(503,'Database unavailable')
+@app.get('/api/auth/status')
+def auth_status():
+ return {'api_key_required':bool(API_KEY),'mode':'shared-api-key' if API_KEY else 'development-loopback'}
 
 @app.post('/api/logs/ingest')
 async def ingest(payload:IngestRequest,request:Request,db:Session=Depends(get_db)):
@@ -124,6 +128,20 @@ async def ingest(payload:IngestRequest,request:Request,db:Session=Depends(get_db
  for a in created: await broadcast('new_alert',alert_json(a))
  for incident in correlated_incidents: await broadcast('new_incident',incident_json(incident))
  return {'accepted':len(created),'duplicates':len(payload.logs)-len(created),'alerts':[alert_json(a) for a in created],'correlated_incidents':[incident_json(i) for i in correlated_incidents]}
+
+@app.post('/api/logs/ingest/raw')
+async def ingest_raw(request:Request,source:str='syslog',db:Session=Depends(get_db)):
+ if len(source)>60: raise HTTPException(422,'Source name is too long')
+ body=bytearray()
+ async for chunk in request.stream():
+  if len(body)+len(chunk)>1_000_000: raise HTTPException(413,'Raw log payload exceeds 1 MB')
+  body.extend(chunk)
+ text=body.decode('utf-8','replace')
+ if source.lower()=='csv' or 'text/csv' in request.headers.get('content-type','').lower(): rows=parse_csv(text)
+ else: rows=[line for line in text.splitlines() if line.strip()]
+ if not rows: raise HTTPException(422,'No log rows were supplied')
+ if len(rows)>MAX_INGEST_BATCH: raise HTTPException(413,'Batch exceeds configured maximum')
+ return await ingest(IngestRequest(logs=rows,source=source),request,db)
 
 @app.get('/api/alerts')
 def list_alerts(page:int=1,limit:int=50,severity:str|None=None,status:str|None=None,q:str|None=None,db:Session=Depends(get_db)):
@@ -304,11 +322,20 @@ async def analyze_alert(alert_id:int,db:Session=Depends(get_db)):
 def agent_activity(): return {'items':orchestrator.activity[:50]}
 @app.websocket('/ws')
 async def websocket_endpoint(ws:WebSocket):
- await ws.accept(); clients.add(ws)
+ client_ip=ws.client.host if ws.client else 'unknown'
+ if not API_KEY and client_ip not in {'127.0.0.1','::1','localhost','testclient'}:
+  await ws.close(code=1008,reason='Local-only development socket'); return
+ await ws.accept()
  try:
+  if API_KEY:
+   message=await asyncio.wait_for(ws.receive_json(),timeout=7)
+   supplied=message.get('key','') if isinstance(message,dict) and message.get('type')=='auth' else ''
+   if not hmac.compare_digest(str(supplied),API_KEY): await ws.close(code=1008,reason='Invalid API key'); return
+  clients.add(ws)
   await ws.send_json({'event':'connected','data':{'clients':len(clients)}})
   while True: await ws.receive_text()
  except WebSocketDisconnect: clients.discard(ws)
+ except asyncio.TimeoutError: clients.discard(ws); await ws.close(code=1008,reason='Authentication timeout')
  except Exception: clients.discard(ws)
 
 FRONTEND=Path(__file__).resolve().parents[1]/'frontend'

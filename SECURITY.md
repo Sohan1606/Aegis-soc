@@ -14,7 +14,7 @@
 
 ## Known gaps — do not infer production security
 
-This project does not include user accounts, MFA, password reset, verified email, RBAC, per-user audit identity, secrets rotation, API-key hashing/rotation UI, database row-level security, TLS termination, distributed rate limits, a production-grade queue, external-provider request validation, threat-intel caching, or an independently reviewed CSP. The API key is a single shared demo gate, not identity. Read APIs and the WebSocket are not authenticated; never place real sensitive SOC events in this demo or expose it to untrusted networks. Use a trusted TLS reverse proxy and implement application identity/authorization before deployment.
+This project does not include user accounts, MFA, password reset, verified email, RBAC, per-user audit identity, secrets rotation, API-key hashing/rotation UI, database row-level security, TLS termination, distributed rate limits, a production-grade queue, external-provider request validation, threat-intel caching, or an independently reviewed CSP. When configured, a single shared API key gates read/write API routes and the WebSocket; it is not user identity or per-role authorization. With no key, these routes are local-loopback only. Never place real sensitive SOC events in this demo or expose it to untrusted networks. Use a trusted TLS reverse proxy and implement application identity/authorization before deployment.
 
 SQLite is the default and is suitable only for local evaluation. Back up data before maintenance. Do not use `docker compose down -v` unless intentionally deleting the demo volume. `.env` and generated model artifacts are excluded from Git; verify `git status` before pushing.
 
